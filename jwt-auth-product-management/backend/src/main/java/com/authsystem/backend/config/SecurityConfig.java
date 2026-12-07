@@ -1,5 +1,6 @@
 package com.authsystem.backend.config;
 
+import com.authsystem.backend.security.CustomAccessDeniedHandler;
 import com.authsystem.backend.security.CustomUserDetailsService;
 import com.authsystem.backend.security.JwtAuthenticationEntryPoint;
 import com.authsystem.backend.security.JwtAuthenticationFilter;
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -27,6 +28,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity 
 public class SecurityConfig {
 
     @Bean
@@ -35,7 +37,8 @@ public class SecurityConfig {
             AuthenticationManager authenticationManager,
             JwtService jwtService,
             CustomUserDetailsService userDetailsService,
-            JwtAuthenticationEntryPoint authenticationEntryPoint)
+            JwtAuthenticationEntryPoint authenticationEntryPoint,
+            CustomAccessDeniedHandler accessDeniedHandler)
             throws Exception {
 
         JwtAuthenticationFilter jwtAuthenticationFilter = new JwtAuthenticationFilter(
@@ -55,7 +58,13 @@ public class SecurityConfig {
 
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(
-                                authenticationEntryPoint))
+                                authenticationEntryPoint
+                        )
+                        
+                        .accessDeniedHandler(
+                                accessDeniedHandler
+                        )
+                )
 
                 .authorizeHttpRequests(auth -> auth
 
@@ -68,8 +77,15 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/auth/signup",
                                 "/api/auth/verify-otp",
-                                "/api/auth/login")
+                                "/api/auth/login"
+                        )
                         .permitAll()
+
+                        .requestMatchers(
+                                "/api/settings",
+                                "/api/settings/**"
+                        )
+                        .hasRole("ADMINISTRATOR")
 
                         .anyRequest()
                         .authenticated())
