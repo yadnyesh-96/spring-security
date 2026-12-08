@@ -2,8 +2,6 @@ package com.authsystem.backend.security;
 
 import java.util.Date;
 import java.util.UUID;
-import java.util.Base64.Decoder;
-
 import javax.crypto.SecretKey;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -11,9 +9,9 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import com.authsystem.backend.model.User;
+import com.authsystem.backend.repository.UserRepository;
 
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwt;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -28,13 +26,24 @@ public class JwtService {
 
     private final String issuer;
 
+    private final UserRepository userRepository;
+
+    private final TokenRevocationService tokenRevocationService;
+
     public JwtService(
 
-            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.secret}") 
+            String secret,
 
-            @Value("${app.jwt.expiration-ms}") long expirationMs,
+            @Value("${app.jwt.expiration-ms}") 
+            long expirationMs,
 
-            @Value("${app.jwt.issuer}") String issuer) {
+            @Value("${app.jwt.issuer}") 
+            String issuer,
+
+            UserRepository userRepository,
+
+            TokenRevocationService tokenRevocationService) {
 
         this.signingKey = Keys.hmacShaKeyFor(
                 Decoders.BASE64.decode(secret));
@@ -42,6 +51,10 @@ public class JwtService {
         this.expirationMs = expirationMs;
 
         this.issuer = issuer;
+
+        this.userRepository = userRepository;
+
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     public String generateToken(User user) {
@@ -59,6 +72,8 @@ public class JwtService {
 
                 .id(UUID.randomUUID().toString())
 
+                .claim("userId", user.getId().toString())
+
                 .claim("role", user.getRole().name())
 
                 .issuedAt(issuedAt)
@@ -70,64 +85,104 @@ public class JwtService {
                 .compact();
     }
 
-    public Claims extractAllClaims(String token){
+    public Claims extractAllClaims(String token) {
 
-            return Jwts.parser()
+        return Jwts.parser()
 
-                    .verifyWith(signingKey)
+                .verifyWith(signingKey)
 
-                    .requireIssuer(issuer)
+                .requireIssuer(issuer)
 
-                    .build()
+                .build()
 
-                    .parseSignedClaims(token)
+                .parseSignedClaims(token)
 
-                    .getPayload();
+                .getPayload();
     }
 
-    public String extractUsername(String token){
+    public String extractUsername(String token) {
 
         return extractAllClaims(token).getSubject();
-    
+
     }
 
-    public String extractTokenId(String token){
-    
+    public String extractTokenId(String token) {
+
         return extractAllClaims(token).getId();
-    
+
     }
 
-    public Date extractExpiration(String token){
-        
+    public Date extractExpiration(String token) {
+
         return extractAllClaims(token).getExpiration();
 
     }
 
     public boolean isTokenValid(
-        String token,
-        UserDetails userDetails
-    ){
-        try{
-            Claims claims = extractAllClaims(token);
+            String token,
+            UserDetails userDetails) {
 
-            String username = claims.getSubject();
+        try {
 
-            Date expiration = claims.getExpiration();
+            return isTokenValid(
+                    extractAllClaims(token),
+                    userDetails);
 
-            return userDetails.getUsername().equals(username)
-                    && expiration != null
-                    && expiration.after(new Date())
-                    && userDetails.isEnabled()
-                    && userDetails.isAccountNonLocked()
-                    && userDetails.isAccountNonExpired()
-                    && userDetails.isCredentialsNonExpired();
+        } catch (JwtException | IllegalArgumentException ex) {
 
-        } catch (JwtException | IllegalArgumentException ex){
             return false;
         }
     }
 
-    public long getExpirationMs(){
+    public boolean isTokenValid(
+            Claims claims,
+            UserDetails userDetails) {
+
+        String email = claims.getSubject();
+
+        String tokenId = claims.getId();
+
+        String userId = claims.get(
+                "userId",
+                String.class);
+
+        Date expiration = claims.getExpiration();
+
+        if (email == null
+                || email.isBlank()
+                || tokenId == null
+                || tokenId.isBlank()
+                || userId == null
+                || userId.isBlank()
+                || expiration == null
+                || !expiration.after(new Date())) {
+
+            return false;
+        }
+
+        if (tokenRevocationService.isTokenRevoked(tokenId)) {
+
+            return false;
+        }
+
+        return userDetails.getUsername().equals(email)
+
+                && userDetails.isEnabled()
+
+                && userDetails.isAccountNonLocked()
+
+                && userDetails.isAccountNonExpired()
+
+                && userDetails.isCredentialsNonExpired()
+
+                && userRepository.findByEmail(email)
+
+                        .map(user -> user.getId().toString().equals(userId))
+
+                        .orElse(false);
+    }
+
+    public long getExpirationMs() {
         return expirationMs;
     }
 

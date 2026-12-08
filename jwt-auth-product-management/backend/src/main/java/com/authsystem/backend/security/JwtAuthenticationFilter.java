@@ -23,7 +23,6 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Date;
 
 public class JwtAuthenticationFilter
         extends OncePerRequestFilter {
@@ -57,6 +56,7 @@ public class JwtAuthenticationFilter
                 || !authorizationHeader.startsWith("Bearer ")) {
 
             filterChain.doFilter(request, response);
+
             return;
         }
 
@@ -68,16 +68,10 @@ public class JwtAuthenticationFilter
 
             String email = claims.getSubject();
 
-            Date expiration = claims.getExpiration();
-
-            if (email == null
-                    || email.isBlank()
-                    || expiration == null
-                    || !expiration.after(new Date())
-                    || claims.getId() == null) {
+            if (email == null || email.isBlank()) {
 
                 throw new BadCredentialsException(
-                        "Invalid JWT claims");
+                        "Invalid JWT subject");
             }
 
             if (SecurityContextHolder.getContext()
@@ -85,14 +79,12 @@ public class JwtAuthenticationFilter
 
                 UserDetails userDetails = userDetailsService.loadUserByUsername(email);
 
-                if (!userDetails.getUsername().equals(email)
-                        || !userDetails.isEnabled()
-                        || !userDetails.isAccountNonLocked()
-                        || !userDetails.isAccountNonExpired()
-                        || !userDetails.isCredentialsNonExpired()) {
+                if (!jwtService.isTokenValid(
+                        claims,
+                        userDetails)) {
 
                     throw new BadCredentialsException(
-                            "Invalid user account");
+                            "Invalid or revoked JWT");
                 }
 
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
@@ -121,7 +113,7 @@ public class JwtAuthenticationFilter
                     request,
                     response,
                     new BadCredentialsException(
-                            "Invalid or expired JWT",
+                            "Invalid, expired or revoked JWT",
                             ex));
 
             return;
